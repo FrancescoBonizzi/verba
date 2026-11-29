@@ -1,7 +1,10 @@
 import Foundation
 
-/// Turns a transcript into the words that are compared, identically for the reference and for every engine
-/// (the rules are listed in ROADMAP.md, M1 "Text normalization").
+/// Turns a transcript into the words that are compared, identically for the reference and for every engine:
+/// Unicode NFC, lowercase, punctuation removed with the apostrophe turned into a space (`l'ora` → `l ora`),
+/// accents kept (`e` and `è` differ), digits spelled as words, the `e`/`and` between two numbers dropped,
+/// Italian numbers respelled one way with thousands joined to the hundreds after them, fillers and
+/// interjections removed. Ordinals and decimals are not converted.
 public struct TextNormalizer: Sendable {
     public enum Language: String, Sendable, Codable {
         case italian = "it"

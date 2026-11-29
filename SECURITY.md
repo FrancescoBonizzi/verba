@@ -13,7 +13,7 @@ break it:
 
 - any network traffic other than downloading a model from its pinned source;
 - a model or any downloaded file loaded without its pinned revision and SHA-256 check;
-- a crafted audio file, image or PDF that makes Verba run code, read or write outside the files you gave
+- a crafted audio file that makes Verba run code, read or write outside the files you gave
   it, or overwrite your files;
 - a weakness in how releases are built and signed.
 
