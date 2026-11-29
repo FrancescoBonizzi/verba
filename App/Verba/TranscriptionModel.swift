@@ -21,7 +21,8 @@ final class TranscriptionModel {
     /// Set by the window, so that files opened while it is closed bring it back.
     var showWindow: (() -> Void)?
 
-    @ObservationIgnored private(set) var batch: TranscriptionBatch!
+    /// Lazy because its locale lookup refers back to this model.
+    @ObservationIgnored private(set) lazy var batch = makeBatch()
 
     private static let languageKey = "language"
 
@@ -29,8 +30,11 @@ final class TranscriptionModel {
         language =
             UserDefaults.standard.string(forKey: Self.languageKey).flatMap(TranscriptionLanguage.init(rawValue:))
             ?? .systemDefault()
-        let notInstalled = String(localized: "The speech model for this language is not installed on this Mac.")
-        batch = TranscriptionBatch(
+        Task { await refreshInstalledLocales() }
+    }
+
+    private func makeBatch() -> TranscriptionBatch {
+        let batch = TranscriptionBatch(
             engine: AppleSpeechEngine(),
             resolveLocale: { [weak self] in
                 guard let self else { return nil }
@@ -41,7 +45,8 @@ final class TranscriptionModel {
                 (try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType)?.conforms(to: .audio) ?? false
             },
             messages: .init(
-                localeNotInstalled: notInstalled,
+                localeNotInstalled: String(
+                    localized: "The speech model for this language is not installed on this Mac."),
                 noSpeech: String(localized: "No speech was recognized."),
                 failure: Self.message(for:),
                 failureLine: { String(localized: "Not transcribed: \($0)") }))
@@ -49,7 +54,7 @@ final class TranscriptionModel {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }
-        Task { await refreshInstalledLocales() }
+        return batch
     }
 
     func refreshInstalledLocales() async {
