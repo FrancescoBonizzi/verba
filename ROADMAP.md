@@ -18,7 +18,7 @@ reopen them: when one changes, this file changes in the same PR.
 | Platform | macOS 27+, Apple Silicon only | MLX runs only on Apple Silicon; one code path for the native speech and audio APIs | someone who matters to the project is stuck on an older macOS |
 | Shape | A regular app (one window, drop on the Dock icon) plus a Finder Quick Action "Transcribe with Verba" | Every job starts from a file; nothing needs to run in the background | dictation comes back (it needs a menu bar presence) |
 | Project | Xcode project with synchronized folders for the app shell; all logic in the local Swift package `VerbaKit` | Apple's standard layout; logic testable with `swift test`; the opaque `.pbxproj` changes only when targets or settings do | — |
-| Audio decoding | AVFoundation, no ffmpeg | macOS opens Ogg/Opus natively (verified on macOS 27.2 with a generated file); no LGPL/GPL code | real WhatsApp or Telegram voice notes fail to decode |
+| Audio decoding | AVFoundation, no ffmpeg | macOS opens Ogg/Opus natively (verified on macOS 27.2 with a generated file and with 11 real WhatsApp notes); no LGPL/GPL code. On one WhatsApp note `AVAudioFile` stops 960 frames (20 ms, silent there) before the length it reports, with `eofErr`: Verba reads the file itself and takes `eofErr` as the end | real WhatsApp or Telegram voice notes fail to decode, or lose audible speech at the end |
 | Transcription engine | Chosen by the M1 benchmark | No public data on noisy, spontaneous Italian voice notes | — |
 | OCR | Apple Vision first; a local VLM only where it beats Vision on real documents | Vision is free, instant and installed; a VLM is gigabytes to download | — |
 | Distribution | GitHub Releases only, no App Store | — | — |
@@ -108,16 +108,36 @@ Italian: that is what M1 measures.
 
 Protocol:
 
-- **Corpus**: about 50 real voice notes (at least 30 minutes in total) plus 20 clips of silence or
-  background noise. Reference transcripts are made by correcting a first draft by hand. **The corpus
-  never enters the repository**: it lives outside it, and `.gitignore` blocks `Tools/**/corpus/` as a
-  safety net.
+- **Corpus**: a small one, about ten real voice notes with references transcribed by hand from scratch
+  (not corrected from an engine's draft, which would favor that engine), plus a few clips of silence or
+  background noise. Fifty notes were the first plan; correcting them by hand is too much work to happen.
+  With a few minutes of audio the WER interval is wide: enough to drop a clearly worse engine, not to
+  split close ones. **Reopen if** the two best engines' intervals overlap: then add notes until they do
+  not, or call it a tie. **The corpus never enters the repository**: it lives outside it, and
+  `.gitignore` blocks `Tools/**/corpus/` as a safety net.
+- **Corpus layout**: `<name>.<audio>` with its reference `<name>.txt` in one folder, clips in `silence/`.
+  A recording without a reference is left out and listed, a reference without a recording is listed.
 - **Text normalization**, identical for every engine: Unicode NFC, lowercase, punctuation removed with the
   apostrophe turned into a space (`l'ora` → `l ora`), accents kept (`e` and `è` are different words),
-  numbers in one form, fillers (`ehm`) removed on both sides.
-- **Metrics**: corpus-level WER with a bootstrap confidence interval, CER as a cross-check; hallucination
-  rate (any text on silence clips, repeated n-grams ≥ 3); real-time factor with the model warm and cold;
-  peak memory.
+  digits spelled as words (`23` → `ventitré`, `1.200` → `milleduecento`) and the `e`/`and` between two
+  numbers dropped (`ventitré e milleduecento` and `23 1200` compare equal), fillers and interjections
+  (`ehm`, `eh`, `ah`, `oh`) removed on both sides. Ordinals, decimals and times are not converted: they
+  count as errors when one side writes them differently.
+- **Metrics**: corpus-level WER (total errors over total reference words, not an average of notes) with a
+  95% bootstrap interval over notes, CER as a cross-check; hallucinations: any text on silence clips, and
+  notes where a 3-gram occurs at least three times and more often than in the reference; time of the first
+  transcription in the process (cold, model loading included) and real-time factor of the others (warm);
+  peak memory of the process and, for Apple's engines, of the system process that runs the model
+  (`localspeechrecognition`, sampled every 50 ms), reported apart.
+- **Running it**: `swift run -c release verba-bench run --engine apple-speech --corpus <folder> --locale
+  it_IT --out <folder>` in `Tools/Benchmark`. The output folder must be outside any git repository: the
+  report holds the transcripts. Only numbers and note names go to the terminal.
+
+**Status: in progress.** The tool and the first engine, Apple `SpeechTranscriber`, are done. First run, on
+10 real Italian voice notes (147 s) and 2 synthetic clips (silence, pink noise): WER 12.8% (95% interval
+6.9–18.9%), CER 6.8%, no text on the clips, no loops, cold 0.31–0.45 s over two runs (the system process may already hold the model), warm real-time factor
+0.010, 21 MB in
+the process and 110 MB in the system process. The other candidates come next, one per PR.
 
 Exit: a report with these numbers, and the chosen engine recorded in the Decisions table with its reason.
 An engine joins the app only if it wins on something the others do not cover.

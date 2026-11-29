@@ -26,10 +26,15 @@ jobs:
           swift --version
 
       - name: Lint
-        run: swift format lint --strict --recursive --configuration .swift-format Packages App
+        run: swift format lint --strict --recursive --configuration .swift-format Packages App Tools
 
       - name: Test VerbaKit
         working-directory: Packages/VerbaKit
+        run: swift test
+
+      # A step of this job, not a job of its own: only this job's name is a required check.
+      - name: Test the benchmark
+        working-directory: Tools/Benchmark
         run: swift test
 
       - name: Build the app
