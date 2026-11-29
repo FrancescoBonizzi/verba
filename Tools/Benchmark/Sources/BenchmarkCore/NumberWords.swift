@@ -10,11 +10,11 @@ enum NumberWords {
         }
     }
 
-    /// Whether `word` is made only of Italian number parts ("ventitré", "milleduecento") or is an English
-    /// number word: used to drop the "e"/"and" between two numbers.
+    /// Whether `word` is a number word ("ventitré", "milleduecento", "milioni", "twenty"): used to drop the
+    /// "e"/"and" between two numbers.
     static func isNumberWord(_ word: String, language: TextNormalizer.Language) -> Bool {
         switch language {
-        case .italian: return segments(word, into: italianParts)
+        case .italian: return word == "milione" || word == "milioni" || italianValue(word) != nil
         case .english: return englishWords.contains(word)
         }
     }
@@ -79,24 +79,67 @@ enum NumberWords {
         word != "tre" && word.hasSuffix("tre") ? String(word.dropLast(3)) + "tré" : word
     }
 
-    private static let italianParts: [String] =
-        italianUnits + italianTens.filter { !$0.isEmpty }
-        + italianTens.filter { !$0.isEmpty }.map { String($0.dropLast()) }
-        + ["un", "tré", "cento", "mille", "mila", "milione", "milioni"]
+    /// One spelling per Italian number below a million, whatever elision the writer chose: "centotto" and
+    /// "centootto", "ventunmila" and "ventunomila" become the same word.
+    static func canonicalItalian(_ value: Int) -> String {
+        value == 0 ? "zero" : withFinalAccent(italianCompound(value))
+    }
 
-    /// Whether `word` splits entirely into `parts`.
-    private static func segments(_ word: String, into parts: [String]) -> Bool {
-        let characters = Array(word)
-        guard !characters.isEmpty else { return false }
-        var reachable = [Bool](repeating: false, count: characters.count + 1)
-        reachable[0] = true
-        for start in 0..<characters.count where reachable[start] {
-            for part in parts {
-                let end = start + part.count
-                if end <= characters.count && String(characters[start..<end]) == part { reachable[end] = true }
+    /// The value of a one-word Italian number below a million ("duemilacinquecento" → 2500), or nil.
+    static func italianValue(_ word: String) -> Int? {
+        guard let parts = italianParts(of: Array(word)) else { return nil }
+        var total = 0
+        var current = 0
+        for part in parts {
+            switch part {
+            case "cento", "cent": current = max(current, 1) * 100
+            case "mille":
+                guard total == 0, current == 0 else { return nil }
+                total = 1000
+            case "mila":
+                guard total == 0, current > 1 else { return nil }
+                total = current * 1000
+                current = 0
+            default: current += italianPartValues[part] ?? 0
             }
         }
-        return reachable[characters.count]
+        return total + current
+    }
+
+    private static let italianPartValues: [String: Int] = {
+        var values: [String: Int] = ["un": 1, "tré": 3]
+        for (value, unit) in italianUnits.enumerated() { values[unit] = value }
+        for (index, tens) in italianTens.enumerated() where !tens.isEmpty {
+            values[tens] = index * 10
+            values[String(tens.dropLast())] = index * 10
+        }
+        return values
+    }()
+
+    private static let italianParts = Array(italianPartValues.keys) + ["cento", "cent", "mille", "mila"]
+
+    /// `characters` split entirely into number parts, or nil.
+    private static func italianParts(of characters: [Character]) -> [String]? {
+        guard !characters.isEmpty else { return nil }
+        // reached[end] is the part that ends there on some full split of the prefix.
+        var reached = [String?](repeating: nil, count: characters.count + 1)
+        reached[0] = ""
+        for start in 0..<characters.count where reached[start] != nil {
+            for part in italianParts {
+                let end = start + part.count
+                if end <= characters.count, reached[end] == nil, String(characters[start..<end]) == part {
+                    reached[end] = part
+                }
+            }
+        }
+        var parts: [String] = []
+        var end = characters.count
+        while end > 0 {
+            guard let part = reached[end] else { return nil }
+            parts.insert(part, at: 0)
+            end -= part.count
+        }
+        return parts
     }
 
     // MARK: - English

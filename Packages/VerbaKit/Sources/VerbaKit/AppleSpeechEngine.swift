@@ -103,8 +103,11 @@ private final class AudioChunkReader: @unchecked Sendable {
         do {
             try file.read(into: input)
         } catch let error as NSError where error.domain == NSOSStatusErrorDomain && error.code == -39 {
-            // -39 is eofErr: AVAudioFile throws it instead of returning an empty buffer at the end.
-            input.frameLength = 0
+            // -39 is eofErr: at the end AVAudioFile throws it with nothing read (frameLength 0, seen on
+            // macOS 27.2), sometimes up to one Opus packet (120 ms) before the length it reports. Further from
+            // the end it would mean a broken file, and transcribing only its start must not look like success.
+            let missing = Double(file.length - file.framePosition) / format.sampleRate
+            guard missing <= 0.12 else { throw error }
         }
         if input.frameLength == 0 { finished = true }
 

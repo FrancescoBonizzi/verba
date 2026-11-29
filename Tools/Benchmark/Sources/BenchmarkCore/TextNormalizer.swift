@@ -40,7 +40,31 @@ public struct TextNormalizer: Sendable {
             else { return [token] }
             return words
         }
-        return droppingConjunctionsBetweenNumbers(spelled.filter { !fillers.contains($0) })
+        let words = droppingConjunctionsBetweenNumbers(spelled.filter { !fillers.contains($0) })
+        return language == .italian ? canonicalItalianNumbers(words) : words
+    }
+
+    /// "centootto" and "centotto", or "duemila e cinquecento" and "2500", must compare equal: every Italian
+    /// number word is respelled one way, and thousands are joined to the hundreds that follow them.
+    private func canonicalItalianNumbers(_ words: [String]) -> [String] {
+        var result: [String] = []
+        var previousValue: Int?
+        for word in words {
+            // "un" is first of all the article: respelled as "uno" it would turn every "un" into a number.
+            guard word != "un", let value = NumberWords.italianValue(word) else {
+                result.append(word)
+                previousValue = nil
+                continue
+            }
+            if let previous = previousValue, previous >= 1000, previous % 1000 == 0, value < 1000 {
+                result[result.count - 1] = NumberWords.canonicalItalian(previous + value)
+                previousValue = nil
+            } else {
+                result.append(NumberWords.canonicalItalian(value))
+                previousValue = value
+            }
+        }
+        return result
     }
 
     private var fillers: Set<String> {

@@ -21,6 +21,13 @@ struct TextNormalizerTests {
         #expect(english.words("105 dollars") == english.words("one hundred and five dollars"))
     }
 
+    // A writer's elision or a spoken "e" inside a number is not a transcription error.
+    @Test func comparesNumbersWhateverTheirSpelling() {
+        #expect(italian.words("centotto e ventunmila") == italian.words("centootto ventunomila"))
+        #expect(italian.words("duemila e cinquecento euro") == italian.words("2500 euro"))
+        #expect(italian.words("un caffè") == ["un", "caffè"])
+    }
+
     @Test func keepsTheConjunctionOutsideNumbers() {
         #expect(italian.words("pane e latte") == ["pane", "e", "latte"])
     }
@@ -68,5 +75,34 @@ struct CorpusTests {
         #expect(corpus.unreferenced.map(\.lastPathComponent) == ["10.ogg"])
         #expect(corpus.orphanReferences.map(\.lastPathComponent) == ["11.txt"])
         #expect(corpus.silence.map(\.lastPathComponent) == ["noise.wav"])
+    }
+
+    @Test func refusesTwoRecordingsWithTheSameName() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for name in ["note.ogg", "note.m4a", "note.txt"] {
+            try Data("x".utf8).write(to: root.appendingPathComponent(name))
+        }
+        #expect(throws: Corpus.Failure.self) { try Corpus(at: root) }
+    }
+}
+
+struct OutputFolderTests {
+    // A report written through a link into a repository would leave transcripts one `git add` away.
+    @Test func seesARepositoryThroughASymbolicLink() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(
+            at: repository.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: repository.appendingPathComponent("docs"), withIntermediateDirectories: true)
+        let link = root.appendingPathComponent("out")
+        try FileManager.default.createSymbolicLink(
+            at: link, withDestinationURL: repository.appendingPathComponent("docs"))
+
+        #expect(OutputFolder.repository(containing: link.appendingPathComponent("not-yet-created")) != nil)
+        #expect(OutputFolder.repository(containing: root.appendingPathComponent("elsewhere")) == nil)
     }
 }

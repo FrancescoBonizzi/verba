@@ -80,18 +80,6 @@ func options(_ arguments: [String]) -> [String: String] {
     return result
 }
 
-/// The repository that contains `url`, if any. Reports hold transcripts of private recordings, so they must
-/// never land where a `git add` can pick them up.
-func repository(containing url: URL) -> URL? {
-    var folder = url.standardizedFileURL
-    while true {
-        if FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) { return folder }
-        let parent = folder.deletingLastPathComponent()
-        if parent.path == folder.path { return nil }
-        folder = parent
-    }
-}
-
 func audioSeconds(_ url: URL) throws -> Double {
     let file = try AVAudioFile(forReading: url)
     return Double(file.length) / file.processingFormat.sampleRate
@@ -191,7 +179,7 @@ guard let corpusPath = option["corpus"], let localeID = option["locale"], let ou
 let locale = Locale(identifier: localeID)
 guard let normalizer = TextNormalizer(locale: locale) else { fail("Unsupported language: \(localeID)") }
 let outFolder = URL(fileURLWithPath: outPath)
-if let repository = repository(containing: outFolder) {
+if let repository = OutputFolder.repository(containing: outFolder) {
     fail("Refusing to write transcripts inside the git repository at \(repository.path). Choose a folder outside it.")
 }
 
@@ -248,8 +236,8 @@ do {
         silenceResults.append(
             SilenceResult(
                 name: clip.lastPathComponent, audioSeconds: result.audio, seconds: result.seconds,
-                // Normalized, so that a lone punctuation mark does not count as invented text.
-                hypothesis: normalizer.words(result.text).isEmpty ? "" : result.text))
+                // Any letter or digit counts, interjections included; a lone punctuation mark does not.
+                hypothesis: result.text.contains { $0.isLetter || $0.isNumber } ? result.text : ""))
     }
 } catch {
     fail("Transcription failed: \(error)")
@@ -274,7 +262,8 @@ let report = Report(
     coldNote: timings.first?.name,
     warmRealTimeFactor: warmAudio > 0 ? warm.reduce(0) { $0 + $1.seconds } / warmAudio : nil,
     processPeakBytes: processPeakBytes(),
-    helperPeakBytes: (helperProcesses[engineID] ?? []).isEmpty ? nil : helperPeak,
+    // Zero means the helper was never seen or could not be read: "not measured", not "no memory".
+    helperPeakBytes: helperPeak > 0 ? helperPeak : nil,
     notes: noteResults,
     silence: silenceResults,
     unreferenced: corpus.unreferenced.map(\.lastPathComponent),

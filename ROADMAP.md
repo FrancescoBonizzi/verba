@@ -119,25 +119,28 @@ Protocol:
   A recording without a reference is left out and listed, a reference without a recording is listed.
 - **Text normalization**, identical for every engine: Unicode NFC, lowercase, punctuation removed with the
   apostrophe turned into a space (`l'ora` → `l ora`), accents kept (`e` and `è` are different words),
-  digits spelled as words (`23` → `ventitré`, `1.200` → `milleduecento`) and the `e`/`and` between two
-  numbers dropped (`ventitré e milleduecento` and `23 1200` compare equal), fillers and interjections
-  (`ehm`, `eh`, `ah`, `oh`) removed on both sides. Ordinals, decimals and times are not converted: they
-  count as errors when one side writes them differently.
+  digits spelled as words (`23` → `ventitré`, `1.200` → `milleduecento`), the `e`/`and` between two
+  numbers dropped (`ventitré e milleduecento` and `23 1200` compare equal), Italian number words respelled
+  one way (`centotto` and `centootto`) with thousands joined to the hundreds after them (`duemila e
+  cinquecento` and `2500`), fillers and interjections (`ehm`, `eh`, `ah`, `oh`) removed on both sides.
+  A time with a separator becomes two numbers (`10.30` matches `dieci e trenta`); ordinals and decimals
+  are not converted and count as errors when one side writes them differently.
 - **Metrics**: corpus-level WER (total errors over total reference words, not an average of notes) with a
-  95% bootstrap interval over notes, CER as a cross-check; hallucinations: any text on silence clips, and
-  notes where a 3-gram occurs at least three times and more often than in the reference; time of the first
-  transcription in the process (cold, model loading included) and real-time factor of the others (warm);
+  95% bootstrap interval over notes, CER as a cross-check; hallucinations: any letter or digit on silence
+  clips, and notes where a 3-gram occurs at least three times and more often than in the reference; time of
+  the first transcription in the process (cold, model loading included) and real-time factor of the others
+  (warm);
   peak memory of the process and, for Apple's engines, of the system process that runs the model
   (`localspeechrecognition`, sampled every 50 ms), reported apart.
 - **Running it**: `swift run -c release verba-bench run --engine apple-speech --corpus <folder> --locale
   it_IT --out <folder>` in `Tools/Benchmark`. The output folder must be outside any git repository: the
   report holds the transcripts. Only numbers and note names go to the terminal.
 
-**Status: in progress.** The tool and the first engine, Apple `SpeechTranscriber`, are done. First run, on
+**Status: in progress.** The tool and the first engine, Apple `SpeechTranscriber`, are done. First runs, on
 10 real Italian voice notes (147 s) and 2 synthetic clips (silence, pink noise): WER 12.8% (95% interval
-6.9–18.9%), CER 6.8%, no text on the clips, no loops, cold 0.31–0.45 s over two runs (the system process may already hold the model), warm real-time factor
-0.010, 21 MB in
-the process and 110 MB in the system process. The other candidates come next, one per PR.
+6.9–18.9%), CER 6.8%, no text on the clips, no loops; over three runs, cold 0.31–0.45 s (the system process
+may already hold the model), warm real-time factor 0.009–0.010, 21–22 MB in the process and 105–110 MB in
+the system process. The other candidates come next, one per PR.
 
 Exit: a report with these numbers, and the chosen engine recorded in the Decisions table with its reason.
 An engine joins the app only if it wins on something the others do not cover.

@@ -1,8 +1,19 @@
 import Foundation
 
-/// A folder of recordings: `<name>.<audio>` with its hand-corrected reference `<name>.txt` beside it, and
-/// clips of silence or background noise in `silence/`, which have no reference.
+/// A folder of recordings: `<name>.<audio>` with `<name>.txt` beside it, its reference transcribed by hand,
+/// and clips of silence or background noise in `silence/`, which have no reference.
 public struct Corpus: Sendable {
+    public enum Failure: Error, CustomStringConvertible {
+        /// `note.ogg` and `note.m4a` would share `note.txt` and count the same speech twice.
+        case sameName([String])
+
+        public var description: String {
+            switch self {
+            case .sameName(let files): "Recordings with the same name: \(files.joined(separator: ", "))"
+            }
+        }
+    }
+
     public struct Note: Sendable {
         public let name: String
         public let audio: URL
@@ -28,6 +39,11 @@ public struct Corpus: Sendable {
         let textsByName = Dictionary(
             texts.map { ($0.deletingPathExtension().lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         let audioNames = Set(audio.map { $0.deletingPathExtension().lastPathComponent })
+        if audioNames.count < audio.count {
+            let byName = Dictionary(grouping: audio) { $0.deletingPathExtension().lastPathComponent }
+            throw Failure.sameName(
+                byName.values.filter { $0.count > 1 }.flatMap { $0.map(\.lastPathComponent) }.sorted())
+        }
 
         var notes: [Note] = []
         var unreferenced: [URL] = []
