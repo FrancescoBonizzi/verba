@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Speech
+import Synchronization
 
 /// Apple's on-device `SpeechTranscriber`. Its model is managed by the system and runs in a system process,
 /// not in ours.
@@ -22,6 +23,12 @@ public struct AppleSpeechEngine: TranscriptionEngine {
     public let id = "apple-speech"
 
     public init() {}
+
+    /// BCP 47 identifiers of the locales whose model is installed, such as `it-IT`. Reading this downloads
+    /// nothing.
+    public static func installedLocaleIdentifiers() async -> [String] {
+        await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) }
+    }
 
     public func transcribe(fileAt url: URL, locale: Locale) async throws -> String {
         // WARNING: only installedLocales is read. AssetInventory.status(forModules:) reports `supported` even
@@ -54,16 +61,27 @@ public struct AppleSpeechEngine: TranscriptionEngine {
         // NOTE: not analyzeSequence(from: AVAudioFile): on a real WhatsApp voice note AVAudioFile hit eofErr
         // 960 frames (20 ms) before the length it reported, and the analyzer threw, losing the whole note.
         let input = AsyncThrowingStream(unfolding: { try reader.next().map { AnalyzerInput(buffer: $0) } })
-        do {
-            try await analyzer.start(inputSequence: input)
-            try await analyzer.finalizeAndFinishThroughEndOfInput()
-        } catch {
-            await analyzer.cancelAndFinishNow()
-            collector.cancel()
-            throw error
+        // WARNING: cancelling the caller does not stop the stream (the analyzer reads it from its own task), and
+        // a stream that just ended would be finalized as the end of the recording: the start of a cancelled
+        // note would come back as a complete transcript. The reader is stopped by hand, and cancellation is
+        // checked before anything is returned.
+        let segments = try await withTaskCancellationHandler {
+            do {
+                try await analyzer.start(inputSequence: input)
+                try Task.checkCancellation()
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+                try Task.checkCancellation()
+            } catch {
+                await analyzer.cancelAndFinishNow()
+                collector.cancel()
+                throw error
+            }
+            let segments = try await collector.value
+            try Task.checkCancellation()
+            return segments
+        } onCancel: {
+            reader.cancel()
         }
-
-        let segments = try await collector.value
         return segments.map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
@@ -73,12 +91,14 @@ public struct AppleSpeechEngine: TranscriptionEngine {
 /// Reads an audio file one second at a time, converted to the format the model wants, so a long recording
 /// is never decoded whole into memory.
 // NOTE: @unchecked Sendable because AsyncThrowingStream(unfolding:) needs a Sendable closure; the stream
-// calls it once at a time, never concurrently, so the file and the converter are never shared.
+// calls it once at a time, never concurrently, so the file and the converter are never shared; the only
+// state touched from another thread, `cancelled`, is behind a Mutex.
 private final class AudioChunkReader: @unchecked Sendable {
     private let file: AVAudioFile
     private let outputFormat: AVAudioFormat
     private let converter: AVAudioConverter?
     private var finished = false
+    private let cancelled = Mutex(false)
 
     init(file: AVAudioFile, outputFormat: AVAudioFormat) throws {
         self.file = file
@@ -93,8 +113,14 @@ private final class AudioChunkReader: @unchecked Sendable {
         }
     }
 
+    /// Makes the next read throw `CancellationError`; callable from any thread.
+    func cancel() {
+        cancelled.withLock { $0 = true }
+    }
+
     /// The next chunk, or nil at the end of the file.
     func next() throws -> AVAudioPCMBuffer? {
+        if cancelled.withLock({ $0 }) { throw CancellationError() }
         guard !finished else { return nil }
         // A new buffer for every chunk: the analyzer may still hold the previous one.
         let format = file.processingFormat
