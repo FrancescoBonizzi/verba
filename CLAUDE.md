@@ -68,7 +68,10 @@ Logic goes in `VerbaKit`, not in the app target: what lives in the app can only 
 ## Language and code
 
 - **Everything in the repository is in English**: code, comments, docs, commits, PRs, issues. The UI is
-  localized (English and Italian) through String Catalogs.
+  localized (English and Italian) through String Catalogs. Only the Xcode editor adds new keys to
+  `Localizable.xcstrings`; `xcodebuild` does not, and a missing key shows English in the Italian UI. Get the
+  exact keys from a build with `SWIFT_EMIT_LOC_STRINGS=YES` (the `.stringsdata` files) and add them with
+  their Italian translation by hand.
 - Swift 6 language mode with strict concurrency. No `@unchecked Sendable` or `nonisolated(unsafe)` without
   a comment that says why it is safe.
 - Code comments: [`.claude/rules/code-comments.md`](.claude/rules/code-comments.md).
