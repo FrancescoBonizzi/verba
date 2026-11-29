@@ -31,6 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.add(urls)
     }
 
+    /// A model installed in System Settings while Verba was open shows up when the user comes back.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await model.refreshInstalledLocales() }
+    }
+
     /// Closing the window does not stop a batch: its text still reaches the clipboard.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false

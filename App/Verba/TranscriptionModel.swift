@@ -1,39 +1,16 @@
-import AVFoundation
 import AppKit
 import Observation
 import UniformTypeIdentifiers
 import VerbaKit
 
-/// What the window shows: the batch of files being transcribed, and what happened to each one. It belongs to
-/// the app, not to the window: files opened from the Dock or the Quick Action arrive before any view exists,
-/// and the work goes on while the window is closed.
+/// The app's state: the language, the current batch and the outcome of the last save. It belongs to the app,
+/// not to the window: files opened from the Dock or the Quick Action arrive before any view exists, and the
+/// work goes on while the window is closed.
 @MainActor
 @Observable
 final class TranscriptionModel {
-    enum Phase {
-        case idle
-        case transcribing
-        case done
-    }
-
-    struct Item: Identifiable {
-        enum State {
-            case waiting
-            case transcribing
-            case done(String)
-            case failed(String)
-        }
-
-        let id = UUID()
-        let url: URL
-        var state: State
-    }
-
-    private(set) var phase = Phase.idle
-    private(set) var items: [Item] = []
-    /// Files of the batch that are not audio, by name.
-    private(set) var skipped: [String] = []
-    private(set) var installedLocales: [String] = []
+    /// Nil until the system answers which speech models are installed.
+    private(set) var installedLocales: [String]?
     /// The outcome of the last save, shown under the text.
     private(set) var saveMessage: String?
 
@@ -44,14 +21,34 @@ final class TranscriptionModel {
     /// Set by the window, so that files opened while it is closed bring it back.
     var showWindow: (() -> Void)?
 
+    @ObservationIgnored private(set) var batch: TranscriptionBatch!
+
     private static let languageKey = "language"
-    private let engine = AppleSpeechEngine()
-    private var worker: Task<Void, Never>?
 
     init() {
         language =
             UserDefaults.standard.string(forKey: Self.languageKey).flatMap(TranscriptionLanguage.init(rawValue:))
             ?? .systemDefault()
+        let notInstalled = String(localized: "The speech model for this language is not installed on this Mac.")
+        batch = TranscriptionBatch(
+            engine: AppleSpeechEngine(),
+            resolveLocale: { [weak self] in
+                guard let self else { return nil }
+                await refreshInstalledLocales()
+                return locale(for: language)
+            },
+            isAudio: {
+                (try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType)?.conforms(to: .audio) ?? false
+            },
+            messages: .init(
+                localeNotInstalled: notInstalled,
+                noSpeech: String(localized: "No speech was recognized."),
+                failure: Self.message(for:),
+                failureLine: { String(localized: "Not transcribed: \($0)") }))
+        batch.onFinish = { text in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
         Task { await refreshInstalledLocales() }
     }
 
@@ -59,123 +56,30 @@ final class TranscriptionModel {
         installedLocales = await AppleSpeechEngine.installedLocaleIdentifiers()
     }
 
+    /// True while the answer is not in yet: a warning that flashes at every launch would be false.
     func isInstalled(_ language: TranscriptionLanguage) -> Bool {
-        language.locale(region: Locale.current.region?.identifier, installed: installedLocales) != nil
+        installedLocales == nil || locale(for: language) != nil
     }
 
-    var completedCount: Int {
-        items.filter {
-            switch $0.state {
-            case .done, .failed: true
-            case .waiting, .transcribing: false
-            }
-        }.count
+    private func locale(for language: TranscriptionLanguage) -> Locale? {
+        language.locale(region: Locale.current.region?.identifier, installed: installedLocales ?? [])
     }
 
-    var transcribedCount: Int {
-        items.filter { if case .done = $0.state { true } else { false } }.count
-    }
+    var canSave: Bool { batch.phase == .done && batch.transcribedCount > 0 }
 
-    var currentFileName: String? {
-        items.first { if case .transcribing = $0.state { true } else { false } }?.url.lastPathComponent
-    }
-
-    var canSave: Bool { phase == .done && transcribedCount > 0 }
-
-    /// The text that went to the clipboard.
-    var combinedText: String {
-        BatchTranscript.text(of: transcripts, failureLine: { String(localized: "Not transcribed: \($0)") })
-    }
-
-    private var transcripts: [FileTranscript] {
-        items.compactMap { item in
-            switch item.state {
-            case .done(let text): FileTranscript(source: item.url, outcome: .text(text))
-            case .failed(let reason): FileTranscript(source: item.url, outcome: .failed(reason))
-            case .waiting, .transcribing: nil
-            }
-        }
-    }
-
-    // MARK: - Batch
-
-    /// Adds files to the batch. While a batch runs they join it; after it is done they start a new one.
     func add(_ urls: [URL]) {
-        if phase == .done { reset() }
-        for url in urls {
-            if Self.isAudio(url) {
-                items.append(Item(url: url, state: .waiting))
-            } else {
-                skipped.append(url.lastPathComponent)
-            }
-        }
-        if phase == .idle && items.isEmpty && !skipped.isEmpty {
-            // Nothing to transcribe: show the skipped files instead of an empty batch.
-            phase = .done
-        } else if worker == nil && !items.isEmpty {
-            phase = .transcribing
-            worker = Task { await run() }
-        }
+        if batch.phase == .done { saveMessage = nil }
+        batch.add(urls)
         NSApp.activate()
         if !NSApp.windows.contains(where: \.isVisible) { showWindow?() }
     }
 
-    func cancel() {
-        worker?.cancel()
-        reset()
-    }
-
     func reset() {
-        worker?.cancel()
-        worker = nil
-        items = []
-        skipped = []
         saveMessage = nil
-        phase = .idle
+        batch.reset()
     }
 
-    private func run() async {
-        await refreshInstalledLocales()
-        while let id = items.first(where: { if case .waiting = $0.state { true } else { false } })?.id {
-            update(id, to: .transcribing)
-            guard let url = items.first(where: { $0.id == id })?.url else { return }
-            guard
-                let locale = language.locale(region: Locale.current.region?.identifier, installed: installedLocales)
-            else {
-                update(
-                    id,
-                    to: .failed(String(localized: "The speech model for this language is not installed on this Mac.")))
-                continue
-            }
-            do {
-                let text = try await engine.transcribe(fileAt: url, locale: locale)
-                update(id, to: text.isEmpty ? .failed(String(localized: "No speech was recognized.")) : .done(text))
-            } catch is CancellationError {
-                return
-            } catch {
-                update(id, to: .failed(Self.message(for: error)))
-            }
-            // A cancelled batch was already cleared: nothing of it may reach the clipboard.
-            if Task.isCancelled { return }
-        }
-        worker = nil
-        phase = .done
-        if transcribedCount > 0 {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(combinedText, forType: .string)
-        }
-    }
-
-    private func update(_ id: UUID, to state: Item.State) {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        items[index].state = state
-    }
-
-    private static func isAudio(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)?.conforms(to: .audio) ?? false
-    }
-
-    private static func message(for error: Error) -> String {
+    private nonisolated static func message(for error: Error) -> String {
         switch error {
         case AppleSpeechEngine.Failure.localeNotInstalled:
             String(localized: "The speech model for this language is not installed on this Mac.")
@@ -194,6 +98,7 @@ final class TranscriptionModel {
     func save() {
         guard canSave else { return }
         saveMessage = nil
+        let items = batch.items
         if items.count == 1, let item = items.first, case .done(let text) = item.state {
             saveOneFile(
                 text, suggestedName: item.url.deletingPathExtension().lastPathComponent + ".txt", near: item.url)
@@ -208,7 +113,7 @@ final class TranscriptionModel {
         switch alert.runModal() {
         case .alertFirstButtonReturn: saveOneFilePerRecording()
         case .alertSecondButtonReturn:
-            saveOneFile(combinedText, suggestedName: String(localized: "Transcripts") + ".txt", near: items.first?.url)
+            saveOneFile(batch.text, suggestedName: String(localized: "Transcripts") + ".txt", near: items.first?.url)
         default: break
         }
     }
@@ -229,7 +134,7 @@ final class TranscriptionModel {
     }
 
     private func saveOneFilePerRecording() {
-        let transcribed = items.compactMap { item -> (URL, String)? in
+        let transcribed = batch.items.compactMap { item -> (URL, String)? in
             if case .done(let text) = item.state { (item.url, text) } else { nil }
         }
         let panel = NSOpenPanel()

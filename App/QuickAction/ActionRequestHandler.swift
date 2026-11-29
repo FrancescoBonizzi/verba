@@ -1,5 +1,6 @@
 import AppKit
 import UniformTypeIdentifiers
+import os
 
 /// "Transcribe with Verba" in Finder: hands the selected recordings to the app, which does the work. An
 /// extension has tight time and memory limits, so the transcription itself does not belong here.
@@ -30,8 +31,16 @@ final class ActionRequestHandler: NSObject, NSExtensionRequestHandling {
                 // whichever copy LaunchServices would pick by bundle identifier.
                 let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
                     .deletingLastPathComponent()
-                _ = try? await NSWorkspace.shared.open(
-                    urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                do {
+                    _ = try await NSWorkspace.shared.open(
+                        urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                } catch {
+                    // The Finder shows nothing when an action fails: the log is the only trace of it.
+                    Logger(subsystem: "io.github.francescobonizzi.verba.QuickAction", category: "open")
+                        .error(
+                            "Could not hand \(urls.count) files to Verba: \(error.localizedDescription, privacy: .public)"
+                        )
+                }
             }
             context.completeRequest(returningItems: [], completionHandler: nil)
         }

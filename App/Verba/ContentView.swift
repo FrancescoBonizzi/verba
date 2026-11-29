@@ -8,7 +8,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            switch model.phase {
+            switch model.batch.phase {
             case .idle: idle
             case .transcribing: transcribing
             case .done: done
@@ -74,11 +74,13 @@ struct ContentView: View {
     private var transcribing: some View {
         VStack(spacing: 14) {
             Spacer()
-            ProgressView(value: Double(model.completedCount), total: Double(max(model.items.count, 1)))
+            ProgressView(value: Double(model.batch.completedCount), total: Double(max(model.batch.items.count, 1)))
                 .frame(maxWidth: 320)
-            Text("Transcribing \(min(model.completedCount + 1, model.items.count)) of \(model.items.count)")
-                .font(.headline)
-            if let name = model.currentFileName {
+            Text(
+                "Transcribing \(min(model.batch.completedCount + 1, model.batch.items.count)) of \(model.batch.items.count)"
+            )
+            .font(.headline)
+            if let name = model.batch.currentFileName {
                 Text(name)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -86,7 +88,7 @@ struct ContentView: View {
                     .truncationMode(.middle)
             }
             Spacer()
-            Button("Cancel", role: .cancel) { model.cancel() }
+            Button("Cancel", role: .cancel) { model.reset() }
                 .keyboardShortcut(.cancelAction)
         }
     }
@@ -95,12 +97,12 @@ struct ContentView: View {
 
     private var done: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if model.transcribedCount > 0 {
+            if model.batch.transcribedCount > 0 {
                 Label(copiedMessage, systemImage: "checkmark.circle.fill")
                     .font(.headline)
                     .foregroundStyle(.green)
                 ScrollView {
-                    Text(model.combinedText)
+                    Text(model.batch.text)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
@@ -129,24 +131,29 @@ struct ContentView: View {
     }
 
     private var copiedMessage: String {
-        model.transcribedCount == model.items.count
+        model.batch.transcribedCount == model.batch.items.count
             ? String(localized: "Copied to the clipboard")
-            : String(localized: "Copied to the clipboard — \(model.transcribedCount) of \(model.items.count)")
+            : String(
+                localized: "Copied to the clipboard — \(model.batch.transcribedCount) of \(model.batch.items.count)")
     }
 
     @ViewBuilder private var problems: some View {
-        let failed = model.items.compactMap { item -> (String, String)? in
-            if case .failed(let reason) = item.state { (item.url.lastPathComponent, reason) } else { nil }
+        let failed = model.batch.items.compactMap { item -> (id: UUID, line: String)? in
+            if case .failed(let reason) = item.state {
+                (item.id, "\(item.url.lastPathComponent): \(reason)")
+            } else {
+                nil
+            }
         }
         // Failures are already in the text when something was transcribed; listed here only when nothing was.
-        let listed = model.transcribedCount > 0 ? [] : failed
-        if !listed.isEmpty || !model.skipped.isEmpty {
+        let listed = model.batch.transcribedCount > 0 ? [] : failed
+        if !listed.isEmpty || !model.batch.skipped.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(listed, id: \.0) { name, reason in
-                    Text(verbatim: "\(name): \(reason)")
+                ForEach(listed, id: \.id) { failure in
+                    Text(verbatim: failure.line)
                 }
-                if !model.skipped.isEmpty {
-                    Text("Skipped, not audio: \(model.skipped.joined(separator: ", "))")
+                if !model.batch.skipped.isEmpty {
+                    Text("Skipped, not audio: \(model.batch.skipped.joined(separator: ", "))")
                 }
             }
             .font(.callout)
