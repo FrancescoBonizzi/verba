@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.add(urls)
     }
 
-    /// A model installed in System Settings while Verba was open shows up when the user comes back.
+    /// A speech model installed while Verba was open shows up when the user comes back to it.
     func applicationDidBecomeActive(_ notification: Notification) {
         Task { await model.refreshInstalledLocales() }
     }

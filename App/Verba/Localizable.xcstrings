@@ -161,6 +161,16 @@
         }
       }
     },
+    "Languages in grey have no speech model installed on this Mac." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lingue in grigio non hanno un modello vocale installato su questo Mac."
+          }
+        }
+      }
+    },
     "New Transcription" : {
       "localizations" : {
         "it" : {

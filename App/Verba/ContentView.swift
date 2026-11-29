@@ -57,6 +57,7 @@ struct ContentView: View {
             Picker("Language", selection: $model.language) {
                 ForEach(TranscriptionLanguage.allCases, id: \.self) { language in
                     Text(language.displayName).tag(language)
+                        .selectionDisabled(!model.isInstalled(language))
                 }
             }
             .pickerStyle(.segmented)
@@ -65,6 +66,10 @@ struct ContentView: View {
                 Text("The speech model for this language is not installed on this Mac.")
                     .font(.callout)
                     .foregroundStyle(.orange)
+            } else if !TranscriptionLanguage.allCases.allSatisfy(model.isInstalled) {
+                Text("Languages in grey have no speech model installed on this Mac.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
         }
     }

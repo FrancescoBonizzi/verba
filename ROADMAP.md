@@ -148,14 +148,13 @@ An engine joins the app only if it wins on something the others do not cover.
 
 ### M2 — Transcribe audio files
 
-- [ ] Drop on the window or the Dock icon, or the Finder Quick Action. Built with Apple `SpeechTranscriber`;
-  opening files from LaunchServices (`open -a`, the path the Dock uses) is verified. **Still to verify by
-  hand**: a drag onto the window and onto the Dock icon, and "Transcribe with Verba" in Finder, including a
-  selection with a PDF in it (the Quick Action passes on only the audio: one undeclared type makes macOS
-  refuse the whole selection).
+- [x] Drop on the window or the Dock icon, or the Finder Quick Action, with Apple `SpeechTranscriber`
+  (all three verified by hand by the maintainer). The Quick Action passes on only the audio of a selection:
+  one file of an undeclared type makes macOS refuse the whole selection, so a PDF selected with the audio
+  is left out without being listed. Accepted: the action shows only for selections with audio in them.
 - [x] Language: Italian or English chosen explicitly, default from the system language, remembered.
   Auto-detection is off: on short voice notes it guesses wrong. A language whose Apple model is not
-  installed shows as such; Verba never asks for a download.
+  installed cannot be chosen, with a note saying so; Verba never asks for a download.
 - [x] Batches: files that arrive during a transcription join it; a file that fails keeps its place in the
   text with "Not transcribed: <reason>", and the window says "Copied to the clipboard — 3 of 4"; files that
   are not audio are listed as skipped. Cancel stops the batch and nothing of it reaches the clipboard.
