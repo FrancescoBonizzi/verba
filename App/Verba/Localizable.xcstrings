@@ -331,12 +331,12 @@
         }
       }
     },
-    "The text goes to the clipboard. Nothing leaves this Mac." : {
+    "The text goes to the clipboard. Transcription happens on this Mac." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il testo va negli appunti. Niente lascia questo Mac."
+            "value" : "Il testo va negli appunti. La trascrizione avviene su questo Mac."
           }
         }
       }

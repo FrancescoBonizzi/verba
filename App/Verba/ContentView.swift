@@ -35,7 +35,7 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
                 Text("Drop voice notes or audio files here")
                     .font(.title3)
-                Text("The text goes to the clipboard. Nothing leaves this Mac.")
+                Text("The text goes to the clipboard. Transcription happens on this Mac.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
