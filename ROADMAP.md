@@ -19,10 +19,11 @@ reopen them: when one changes, this file changes in the same PR.
 | Shape | A regular app (one window, drop on the Dock icon) plus a Finder Quick Action "Transcribe with Verba" | Every job starts from a file; nothing needs to run in the background | dictation comes back (it needs a menu bar presence) |
 | Project | Xcode project with synchronized folders for the app shell; all logic in the local Swift package `VerbaKit` | Apple's standard layout; logic testable with `swift test`; the opaque `.pbxproj` changes only when targets or settings do | — |
 | Audio decoding | AVFoundation, no ffmpeg | macOS opens Ogg/Opus natively (verified on macOS 27.2 with a generated file and with 11 real WhatsApp notes); no LGPL/GPL code. On one WhatsApp note `AVAudioFile` stops 960 frames (20 ms, silent there) before the length it reports, with `eofErr`: Verba reads the file itself and takes `eofErr` as the end | real WhatsApp or Telegram voice notes fail to decode, or lose audible speech at the end |
-| Transcription engine | Chosen by the M1 benchmark | No public data on noisy, spontaneous Italian voice notes | — |
+| Transcription engine | Chosen by the M1 benchmark. Until then the app uses Apple `SpeechTranscriber` (the only candidate measured so far, nothing to download); `DictationTranscriber` is not a fallback for a language whose `SpeechTranscriber` model is missing | No public data on noisy, spontaneous Italian voice notes | M1 picks another engine |
+| Output | The text always goes to the clipboard and shows in the window; a `.txt` only through "Save as Text…" (⌘S): a save panel for one file, or one folder panel for one file per recording. Not "related items", not an extended attribute | Apple DTS advised in 2026 against relying on related items ("design your product in ways that intentionally avoid relying on related item support", [forum thread 813856](https://developer.apple.com/forums/thread/813856)), and doubts they work for an app that opens any file type ([thread 780237](https://developer.apple.com/forums/thread/780237)). A panel is what Apple recommends, and it asks before replacing a file | daily use shows the `.txt` is wanted almost every time: then open the panel by itself |
 | OCR | Apple Vision first; a local VLM only where it beats Vision on real documents | Vision is free, instant and installed; a VLM is gigabytes to download | — |
 | Distribution | GitHub Releases only, no App Store | — | — |
-| Signing | A stable self-signed certificate, no Apple Developer ID | No yearly fee for a free project. Cost: macOS asks to confirm the first launch once (Privacy & Security → Open Anyway) | the self-signed identity does not keep permissions across updates (verified in M0): then compare paying for a Developer ID with other packaging. An Electron app is not a way out: it hits the same Gatekeeper and permission rules, and loses the native APIs Verba is built on |
+| Signing | A stable self-signed certificate, no Apple Developer ID | No yearly fee for a free project. Cost: macOS asks to confirm the first launch once (Privacy & Security → Open Anyway) | an update asks for Open Anyway again or disables the Quick Action (checked in M5): then compare paying for a Developer ID with other packaging. An Electron app is not a way out: it hits the same Gatekeeper and permission rules, and loses the native APIs Verba is built on |
 | License | MIT | Same as the main dependencies; no restriction on reuse | — |
 | Language | Everything in English; UI in English and Italian | Open to any contributor | — |
 
@@ -39,9 +40,8 @@ that completes it.
 - [x] CI: build and test on a macOS runner, `swift format lint --strict`; add the `swift` ecosystem to
   Dependabot; make the new checks required in the `main` ruleset.
 - [ ] Add Swift to the CodeQL matrix: blocked until CodeQL supports Swift 6.4 (issue #3).
-- [ ] **Verify the signing plan before building on it**: sign two different builds with the same self-signed
-  certificate and check that a granted permission (Speech Recognition) survives the update, and that the
-  Finder Quick Action loads.
+- [ ] ~~Verify the signing plan~~: moved to M5. The permission it was to test does not exist: Apple's
+  `SpeechTranscriber` transcribes in the sandboxed app without asking for Speech Recognition (verified in M2).
 - [x] **Verify the sandbox can write the `.txt` next to the dropped file** (sandbox "related items"), or
   decide where the output goes instead.
 - [x] **Verify the GitHub macOS runners have an Xcode with the macOS 27 SDK**; if not, decide between a
@@ -50,8 +50,9 @@ that completes it.
 Exit: an empty app builds, and an ad-hoc signed Release build launches on a clean Mac, and the three checks above have a
 written answer here.
 
-**Status: not exited.** Left for the maintainer: launch the CI-built app on a Mac other than the development
-one (PR #2's artifact `Verba-aeae3995…`, until it expires on 2026-11-28; PRs no longer publish one), check the Quick Action in Finder, and the signing check above (in M2).
+**Status: not exited.** Left for the maintainer: launch a Release build on a Mac other than the development
+one (PR #2's artifact has expired, and PRs no longer publish one: build it locally), and check the Quick
+Action in Finder.
 
 What the checks found:
 
@@ -63,14 +64,14 @@ What the checks found:
   the system (`pluginkit -m -i io.github.francescobonizzi.verba.QuickAction`) without the app being in
   `/Applications`. **Still to verify by hand**, because they need someone at the screen: that the action
   shows in Finder's Quick Actions, and that a granted Speech Recognition permission survives an update.
-  The second needs an app that asks for the permission, so it moves to M2: create the self-signed
-  certificate, sign two different M2 builds with it, grant the permission on the first, install the second.
+  The second turned out not to apply: the app asks for no permission (see M2), and the update check moves
+  to M5. The self-signed certificate made in M0 is not in the keychain any more: M5 creates it again.
 - **Sandbox.** A sandboxed app that receives `note.ogg` can write `note.txt` next to it, through "related
   items": the `.txt` type declared with `NSIsRelatedItemType`, and an `NSFilePresenter` whose primary item
   is the audio file (verified with `open -a`). It works only for the same base name, so the numbered name
   that avoids overwriting (`note 2.txt`) is not covered; Apple's DTS also advised in 2026 against relying
-  on related items. What happens when `note.txt` already exists is decided in M2's output item;
-  `TextOutput`'s numbered fallback works outside the sandbox only and goes away there.
+  on related items. M2 does not use them: the output goes through panels (see Decisions, Output), and
+  `TextOutput` was removed.
 - **Runners.** Only GitHub's `xcode-27` image, a public preview, has the macOS 27 SDK; CI uses it. If it
   turns out unstable, the alternative is a self-hosted runner on a Mac. **WARNING:** a self-hosted runner
   must never serve `pull_request` workflows from forks: a fork's PR runs its own code on that Mac.
@@ -147,21 +148,24 @@ An engine joins the app only if it wins on something the others do not cover.
 
 ### M2 — Transcribe audio files
 
-- [ ] Drop on the window or the Dock icon, or the Finder Quick Action.
-- [ ] Language: Italian or English chosen explicitly, default from the system language. Auto-detection is off
-  by default: on short voice notes it guesses wrong.
-- [ ] If the engine is Whisper: VAD to cut silence and loop detection on the output.
-- [ ] Output: text in the clipboard and a `<name>.txt` next to the file. Verba marks the `.txt` files it
-  writes (an extended attribute, invisible in Finder). When `<name>.txt` exists: if Verba wrote it, it is
-  replaced without asking (a new transcription is what the user wants); if not, Verba asks **before
-  transcribing** whether to replace it or save elsewhere, and never overwrites a file it did not write
-  without that answer. A numbered name (`<name> 2.txt`) is not an option: the sandbox does not allow it
-  (see the M0 findings), so `TextOutput`'s numbered fallback is removed.
-- [ ] **Before building the output on related items, investigate Apple DTS's 2026 advice against relying
-  on them** (see the M0 findings): why, and what Apple recommends instead. The result goes here and is
-  discussed with the maintainer before the output item is built; the fallback is a save panel.
+- [ ] Drop on the window or the Dock icon, or the Finder Quick Action. Built with Apple `SpeechTranscriber`;
+  opening files from LaunchServices (`open -a`, the path the Dock uses) is verified. **Still to verify by
+  hand**: a drag onto the window and onto the Dock icon, and "Transcribe with Verba" in Finder, including a
+  selection with a PDF in it (the Quick Action passes on only the audio: one undeclared type makes macOS
+  refuse the whole selection).
+- [x] Language: Italian or English chosen explicitly, default from the system language, remembered.
+  Auto-detection is off: on short voice notes it guesses wrong. A language whose Apple model is not
+  installed shows as such; Verba never asks for a download.
+- [x] Batches: files that arrive during a transcription join it; a file that fails keeps its place in the
+  text with "Not transcribed: <reason>", and the window says "Copied to the clipboard — 3 of 4"; files that
+  are not audio are listed as skipped. Cancel stops the batch and nothing of it reaches the clipboard.
+- [x] Output: see Decisions, Output. With one file per recording, names follow the recording
+  (`note.ogg` → `note.txt`), two recordings with the same name get `note 2.txt`, and existing files are
+  listed once with Skip (the default) or Replace; a file that appears in between is never replaced.
+- [x] Investigate Apple DTS's 2026 advice against related items: done, see Decisions, Output.
+- [ ] If the engine is Whisper: VAD to cut silence and loop detection on the output. Waits for M1.
 - [ ] Model download manager (if the engine needs weights): pinned revision, SHA-256 check, progress, resume,
-  delete from the app.
+  delete from the app. Waits for M1: Apple's models are managed by the system.
 
 Exit: a week of daily use on real voice notes without falling back to another tool.
 
@@ -193,6 +197,9 @@ Exit: the M3 failure set comes out usable, with numbers on time and memory.
   keychain access prompt that nobody can click.
 - [ ] Install notes in the README: first launch, how to verify the archive and the certificate.
 - [ ] `THIRD_PARTY_NOTICES.md` with every dependency and model license (Parakeet's CC-BY-4.0 attribution).
+- [ ] **Verify updates with the self-signed certificate** (moved from M0): install a release, then a second
+  one signed with the same certificate, and check that macOS does not ask for Open Anyway again and that the
+  Quick Action stays enabled.
 
 Exit: someone who is not the maintainer installs Verba from a release, following only the README.
 
