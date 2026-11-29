@@ -29,7 +29,9 @@
 			<key>NSExtensionServiceAllowsFinderPreviewItem</key>
 			<true/>
 			<key>NSExtensionServiceFinderPreviewIconName</key>
-			<string>NSActionTemplate</string>
+			<string>QuickActionIcon</string>
+			<key>NSExtensionServiceToolbarIconName</key>
+			<string>QuickActionIcon</string>
 			<key>NSExtensionServiceRoleType</key>
 			<string>NSExtensionServiceRoleTypeViewer</string>
 		</dict>
