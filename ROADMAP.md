@@ -136,9 +136,9 @@ Protocol:
   it_IT --out <folder>` in `Tools/Benchmark`. The output folder must be outside any git repository: the
   report holds the transcripts. Only numbers and note names go to the terminal.
 
-**Status: in progress.** The tool and the first engine, Apple `SpeechTranscriber`, are done. First runs, on
-10 real Italian voice notes (147 s) and 2 synthetic clips (silence, pink noise): WER 12.8% (95% interval
-6.9–18.9%), CER 6.8%, no text on the clips, no loops; over three runs, cold 0.31–0.45 s (the system process
+**Status: in progress.** The tool and the first engine, Apple `SpeechTranscriber`, are done. On 11 real
+Italian voice notes (157 s) and 2 synthetic clips (silence, pink noise): WER 13.8% (95% interval
+7.9–19.7%), CER 7.4%, no text on the clips, no loops; over four runs, cold 0.14–0.45 s (the system process
 may already hold the model), warm real-time factor 0.009–0.010, 21–22 MB in the process and 105–110 MB in
 the system process. The other candidates come next, one per PR.
 
