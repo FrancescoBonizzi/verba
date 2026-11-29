@@ -27,7 +27,9 @@ Update this section in the same PR that changes it.
   one-line setting, and build after.
 - `Packages/VerbaKit/` — a local Swift package with all the logic (audio decoding, transcription engines,
   OCR, output writing). Testable with `swift test` without the app.
-- `Tools/` — command-line tools for development, such as the engine benchmark. Never shipped.
+- `Tools/` — command-line tools for development, never shipped. `Tools/Benchmark` is the M1 engine
+  benchmark (`verba-bench`), a package that depends on `VerbaKit` by path; its scoring logic is tested
+  there, since nothing in the app uses it.
 
 Logic goes in `VerbaKit`, not in the app target: what lives in the app can only be tested through the UI.
 
@@ -36,7 +38,8 @@ Logic goes in `VerbaKit`, not in the app target: what lives in the app can only 
 - **Full Xcode is required**, selected with `xcode-select`. With only the Command Line Tools, `swift build`
   fails with "Unknown error parsing property list", `swift test` cannot build Swift Testing, and
   `mlx-swift` cannot compile its Metal shaders.
-- Package: `swift build` and `swift test` in `Packages/VerbaKit`. App: `xcodebuild -project App/Verba.xcodeproj -scheme Verba build`.
+- Packages: `swift build` and `swift test` in `Packages/VerbaKit` and `Tools/Benchmark`. The Stop hook
+  builds only the package of an edited file: after changing `VerbaKit`, build `Tools/Benchmark` too. App: `xcodebuild -project App/Verba.xcodeproj -scheme Verba build`.
 - Builds are signed "to run locally" (ad hoc), CI included. The hardened runtime (no injected libraries,
   no debugger attach) is on in Release and off in Debug: a Debug build signed without a Team ID crashes
   at launch with it, because amfid rejects `Verba.debug.dylib`.
@@ -83,7 +86,8 @@ A test is code to maintain and gate time on every future PR.
   bug: red before the fix, green after.
 - **Not tested**: wrappers without decisions, what the compiler and the frameworks already guarantee,
   views without state or rules of their own.
-- **The lowest level that sees the defect**, in `VerbaKit` with Swift Testing. Test fixtures (audio,
+- **The lowest level that sees the defect**, in `VerbaKit` (or the tool's own package, for tool-only
+  logic) with Swift Testing. No test runs a transcription engine: CI has no speech models. Test fixtures (audio,
   images) are small, synthetic or public-domain, and committed: **never a real person's voice note or
   document**, not even an anonymized one.
 
