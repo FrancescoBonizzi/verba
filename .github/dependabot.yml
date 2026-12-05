@@ -1,9 +1,12 @@
 version: 2
 updates:
+  # WARNING: GitHub raises no Dependabot alert for a SHA-pinned action, so security updates (on in the
+  # repository settings, no entry needed) never cover the actions: without this entry a vulnerable action is
+  # never flagged or bumped. Monthly keeps it to one PR. No Swift entry: the packages have no remote dependencies.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     # A just-published release is where a hijacked action shows up; a week lets others notice first.
     cooldown:
       default-days: 7
@@ -12,12 +15,3 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: "ci"
-
-  - package-ecosystem: "swift"
-    directory: "/Packages/VerbaKit"
-    schedule:
-      interval: "weekly"
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: "build"
