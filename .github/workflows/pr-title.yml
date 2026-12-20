@@ -22,7 +22,8 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           # The squash merge uses the PR title as the commit message on main.
-          if printf '%s' "$PR_TITLE" | grep -Eq '^(feat|fix|chore|refactor|perf|docs|test|ci|build|style|revert)(\([^)]+\))?!?: .+'; then
+          # A here-string, not a pipe: shellcheck 0.12 flags grep -q in a pipe (SC2337), which fails actionlint.
+          if grep -Eq '^(feat|fix|chore|refactor|perf|docs|test|ci|build|style|revert)(\([^)]+\))?!?: .+' <<<"$PR_TITLE"; then
             printf 'Title OK: %s\n' "$PR_TITLE"
             exit 0
           fi
